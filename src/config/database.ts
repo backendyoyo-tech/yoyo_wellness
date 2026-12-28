@@ -5,14 +5,18 @@ export function createDatabase(databaseUrl: string | undefined) {
   const prisma = databaseUrl ? createPrismaClient(databaseUrl) : undefined;
 
   return {
+    client: prisma,
     async checkConnection() {
       if (!prisma) {
         return false;
       }
 
       try {
-        await prisma.$queryRaw`SELECT 1`;
-        return true;
+        const result = await prisma.$queryRaw<{ ready: boolean }[]>`
+          SELECT to_regclass('"AdminAccount"') IS NOT NULL
+            AND to_regclass('"CmsContent"') IS NOT NULL
+            AND to_regclass('"Enquiry"') IS NOT NULL AS ready`;
+        return result[0]?.ready === true;
       } catch {
         return false;
       }

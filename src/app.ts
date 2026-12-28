@@ -6,12 +6,16 @@ import { errorMiddleware } from './middleware/error.middleware.js';
 import { notFoundMiddleware } from './middleware/not-found.middleware.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
 import { applySecurityMiddleware } from './middleware/security.middleware.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+import { createBusinessRouter } from './routes/business.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { apiRouter } from './routes/index.js';
 
 interface AppOptions {
   environment: 'development' | 'test' | 'production';
   corsOrigins: readonly string[];
+  mediaOrigins?: readonly string[];
+  prisma?: PrismaClient;
   checkReadiness: () => Promise<boolean>;
 }
 
@@ -26,6 +30,15 @@ export function createApp(options: AppOptions) {
 
   app.use('/health', createHealthRouter(options.checkReadiness));
   app.use(apiBasePath, apiRouter);
+  app.use(
+    apiBasePath,
+    createBusinessRouter({
+      prisma: options.prisma,
+      secure: isProduction,
+      corsOrigins: options.corsOrigins,
+      mediaOrigins: options.mediaOrigins ?? [],
+    }),
+  );
 
   if (!isProduction) {
     mountSwagger(app);

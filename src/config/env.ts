@@ -19,6 +19,16 @@ const corsOrigin = z
   .url({ protocol: /^https?$/ })
   .pipe(z.string().refine((value) => value === new URL(value).origin));
 
+const originList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  );
+
 const envSchema = z
   .object({
     NODE_ENV: z
@@ -26,16 +36,10 @@ const envSchema = z
       .default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: z.union([postgresUrl, z.literal(databasePlaceholder)]),
-    CORS_ORIGINS: z
-      .string()
-      .default('')
-      .transform((value) =>
-        value
-          .split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean),
-      )
-      .pipe(z.array(corsOrigin)),
+    CORS_ORIGINS: originList.pipe(z.array(corsOrigin)),
+    MEDIA_ORIGINS: originList.pipe(
+      z.array(corsOrigin.refine((origin) => origin.startsWith('https://'))),
+    ),
   })
   .refine(
     (env) =>
@@ -48,6 +52,7 @@ const envSchema = z
     databaseUrl:
       env.DATABASE_URL === databasePlaceholder ? undefined : env.DATABASE_URL,
     corsOrigins: env.CORS_ORIGINS,
+    mediaOrigins: env.MEDIA_ORIGINS,
   }));
 
 export class EnvironmentError extends Error {}

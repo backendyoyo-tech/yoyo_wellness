@@ -1,11 +1,14 @@
 import type { Express } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { apiBasePath, apiName, apiVersion } from '../common/constants/api.js';
+import { businessComponents, businessPaths } from './business.openapi.js';
 
 const openApiDocument = {
   openapi: '3.0.3',
   info: { title: apiName, version: '1.0.0' },
+  components: businessComponents,
   paths: {
+    ...businessPaths,
     '/health/live': {
       get: {
         summary: 'Check process liveness',

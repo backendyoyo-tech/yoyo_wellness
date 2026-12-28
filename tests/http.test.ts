@@ -160,9 +160,14 @@ test('Swagger UI and its OpenAPI document are available in test mode', async (co
   assert.equal(spec.status, 200);
   const document = await spec.json();
   assert.equal(document.openapi, '3.0.3');
-  assert.deepEqual(Object.keys(document.paths).sort(), [
+  for (const path of [
     '/api/v1',
+    '/api/v1/admin/auth/login',
+    '/api/v1/admin/cms/{id}/draft',
+    '/api/v1/admin/enquiries/{id}/notes',
+    '/api/v1/public/services/{slug}',
     '/health/live',
     '/health/ready',
-  ]);
+  ])
+    assert.ok(document.paths[path]);
 });

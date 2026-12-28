@@ -11,6 +11,8 @@ function startServer() {
   const app = createApp({
     environment: env.nodeEnv,
     corsOrigins: env.corsOrigins,
+    mediaOrigins: env.mediaOrigins,
+    prisma: database.client,
     checkReadiness: async () => {
       if (shuttingDown) {
         return false;

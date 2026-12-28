@@ -1,6 +1,6 @@
 # YOYO WELLNESS backend
 
-YOYO WELLNESS is starting with a TypeScript and Express API for a spa and wellness management platform. This repository provides the modular monolith foundation, including process lifecycle, HTTP configuration, database access, and API documentation. The Prisma schema contains the PostgreSQL datasource and the client generator.
+YOYO WELLNESS is a TypeScript and Express API for a spa and wellness management platform. Phase 1 adds administrative access, audit, branches, service catalogue, CMS, media references, and contact enquiries to the existing modular monolith. See the [project architecture](docs/PROJECT_ARCHITECTURE.md), [API reference](docs/API_DOCUMENTATION.md), and [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
 ## Technology
 
@@ -14,51 +14,12 @@ YOYO WELLNESS is starting with a TypeScript and Express API for a spa and wellne
 
 ## Project layout
 
-```text
-.
-├── prisma/
-│   └── schema.prisma
-├── src/
-│   ├── app.ts
-│   ├── server.ts
-│   ├── common/
-│   │   ├── constants/api.ts
-│   │   ├── enums/.gitkeep
-│   │   ├── errors/http-error.ts
-│   │   ├── interfaces/.gitkeep
-│   │   ├── types/.gitkeep
-│   │   └── utils/.gitkeep
-│   ├── config/
-│   │   ├── cors.ts
-│   │   ├── database.ts
-│   │   ├── env.ts
-│   │   └── swagger.ts
-│   ├── docs/README.md
-│   ├── infrastructure/README.md
-│   ├── middleware/
-│   │   ├── error.middleware.ts
-│   │   ├── not-found.middleware.ts
-│   │   ├── request-logger.middleware.ts
-│   │   └── security.middleware.ts
-│   ├── modules/README.md
-│   └── routes/
-│       ├── health.routes.ts
-│       └── index.ts
-├── tests/
-│   ├── README.md
-│   └── http.test.ts
-├── .env
-├── .env.example
-├── .gitignore
-├── .prettierrc
-├── eslint.config.js
-├── package-lock.json
-├── package.json
-├── prisma.config.ts
-├── README.md
-├── tsconfig.build.json
-└── tsconfig.json
-```
+- `prisma/` contains the relational schema and checked-in migration history.
+- `src/modules/` contains auth, audit, branches, catalogue, CMS, media, and enquiries.
+- `src/routes/` mounts the versioned public and admin APIs. `src/config/` and `src/middleware/` handle shared HTTP and runtime behavior.
+- `src/cli/` contains the operator-only administrator bootstrap.
+- `tests/` and `scripts/test-postgres.mjs` cover HTTP and database workflows.
+- `docs/` contains architecture, security, API, testing, implementation, and roadmap documents.
 
 `app.ts` composes the Express application. `server.ts` loads environment configuration, starts HTTP and database readiness checks, and manages shutdown. Prisma generates its client into `src/generated/prisma/`. The build emits JavaScript into `dist/`. Both directories are ignored by Git.
 
@@ -71,12 +32,13 @@ npm ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-| Variable       | Local value                   | Purpose                                                                                                                                                    |
-| -------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`     | `development`                 | Selects development, test, or production behavior.                                                                                                         |
-| `PORT`         | `3000`                        | HTTP listener port on all IPv4 interfaces.                                                                                                                 |
-| `DATABASE_URL` | Placeholder in `.env.example` | Complete Neon PostgreSQL connection string. A real URL is required in production.                                                                          |
-| `CORS_ORIGINS` | Empty                         | Comma-separated, exact HTTP or HTTPS origins such as `http://localhost:5173,https://app.example.com`. An empty list grants no cross-origin browser access. |
+| Variable        | Local value                   | Purpose                                                                                                                                                    |
+| --------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`      | `development`                 | Selects development, test, or production behavior.                                                                                                         |
+| `PORT`          | `3000`                        | HTTP listener port on all IPv4 interfaces.                                                                                                                 |
+| `DATABASE_URL`  | Placeholder in `.env.example` | Complete Neon PostgreSQL connection string. A real URL is required in production.                                                                          |
+| `CORS_ORIGINS`  | Empty                         | Comma-separated, exact HTTP or HTTPS origins such as `http://localhost:5173,https://app.example.com`. An empty list grants no cross-origin browser access. |
+| `MEDIA_ORIGINS` | Empty                         | Comma-separated, exact HTTPS origins where approved media is hosted. Empty disables registration.                                                          |
 
 Environment variables supplied by the shell or deployment platform take precedence over `.env`. Origins use a scheme, hostname, and optional non-default port without a trailing slash. Keep credentials in the ignored local `.env` or your deployment secret store.
 
@@ -84,9 +46,9 @@ Environment variables supplied by the shell or deployment platform take preceden
 
 Open **Connect** in the Neon console for the intended branch, database, and role, then paste the rotated PostgreSQL connection string into `DATABASE_URL`. Keep the supplied TLS parameters. Both direct and pooled PostgreSQL URLs are accepted. The runtime accepts `sslmode=require` or `sslmode=verify-full`, connects with `verify-full` for certificate and hostname verification, and enables driver support for channel binding. [Neon secure connection documentation](https://neon.com/docs/connect/connect-securely)
 
-Prisma uses one client per process. The readiness check runs `SELECT 1` without changing the database. A connection failure makes readiness return `503`, and subsequent requests can recover after Neon becomes reachable. During `SIGINT` or `SIGTERM`, the server stops accepting requests, drains HTTP connections, and disconnects Prisma within a bounded shutdown period.
+Prisma uses one client per process. Readiness checks connectivity and the presence of the Phase 1 schema. It returns `503` during database or schema unavailability. On `SIGINT` or `SIGTERM`, the server drains HTTP connections and disconnects Prisma within a bounded shutdown period.
 
-The initial schema has no models or migrations. Once a feature introduces a reviewed schema change, use a direct Neon connection for Prisma Migrate and keep the application's deployment connection configured separately when it uses a pooled URL. [Prisma PostgreSQL connection documentation](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql)
+Phase 1 includes an additive migration. Inspect target objects and migration history before using `npm run prisma:deploy` on the intended Neon database. Use a direct migration connection when the application's deployed connection uses a pooler. [Prisma PostgreSQL connection documentation](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql)
 
 ```powershell
 npm run prisma:validate
@@ -104,16 +66,22 @@ curl.exe -i http://localhost:3000/api/v1
 
 ## Development and production commands
 
-| Command                   | Behavior                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| `npm run dev`             | Generates Prisma Client and starts the TypeScript server in watch mode.       |
-| `npm run lint`            | Runs ESLint on project source and tests.                                      |
-| `npm run typecheck`       | Generates Prisma Client and type-checks the source, tests, and Prisma config. |
-| `npm test`                | Runs HTTP tests with simulated readiness and an ephemeral local port.         |
-| `npm run prisma:validate` | Validates the Prisma schema without connecting to PostgreSQL.                 |
-| `npm run prisma:generate` | Regenerates Prisma Client from the schema.                                    |
-| `npm run build`           | Generates Prisma Client and compiles the application to `dist/`.              |
-| `npm start`               | Runs the compiled HTTP server.                                                |
+| Command                   | Behavior                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dev`             | Generates Prisma Client and starts the TypeScript server in watch mode.                 |
+| `npm run lint`            | Runs ESLint on project source and tests.                                                |
+| `npm run typecheck`       | Generates Prisma Client and type-checks the source, tests, and Prisma config.           |
+| `npm test`                | Runs HTTP tests with simulated readiness and an ephemeral local port.                   |
+| `npm run test:postgres`   | Starts a disposable PostgreSQL cluster, applies migrations, and runs integration tests. |
+| `npm run prisma:deploy`   | Deploys checked-in migrations to the configured database.                               |
+| `npm run prisma:validate` | Validates the Prisma schema without connecting to PostgreSQL.                           |
+| `npm run prisma:generate` | Regenerates Prisma Client from the schema.                                              |
+| `npm run build`           | Generates Prisma Client and compiles the application to `dist/`.                        |
+| `npm start`               | Runs the compiled HTTP server.                                                          |
+
+### Bootstrap the first administrator
+
+After deploying the migration and building the application, set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and `BOOTSTRAP_ADMIN_PASSWORD` through the process environment, then run `npm run admin:bootstrap`. The password must be at least 14 characters. Bootstrap requires an empty account table. Remove the bootstrap variables afterward.
 
 Install development dependencies during the build, then deploy the compiled `dist/` directory with production dependencies. Set `NODE_ENV=production`, `DATABASE_URL`, and the needed `PORT` and `CORS_ORIGINS` values in the deployment environment before running `npm start`. For a local PowerShell run of the compiled application, configure the real database connection first.
 
@@ -128,18 +96,20 @@ Point the deployment platform's liveness and readiness probes at `/health/live` 
 
 ## HTTP endpoints
 
-| Method and path     | Response                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET /health/live`  | `200` when the HTTP process is responsive.                                                             |
-| `GET /health/ready` | `200` when the service can query PostgreSQL. Returns `503` during database unavailability or shutdown. |
-| `GET /api/v1`       | `200` with the API name and version.                                                                   |
+| Method and path     | Response                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `GET /health/live`  | `200` when the HTTP process is responsive.                                                                   |
+| `GET /health/ready` | `200` when PostgreSQL and the Phase 1 schema are available. Returns `503` during unavailability or shutdown. |
+| `GET /api/v1`       | `200` with the API name and version.                                                                         |
 
 Successful responses use `{ "success": true, "data": { ... } }`. Errors use `{ "success": false, "error": { "code": "...", "message": "..." } }`. The response header `X-Request-Id` correlates responses with server logs. Health responses are served with `Cache-Control: no-store`.
 
 Swagger UI at `/docs/` and the OpenAPI JSON document at `/docs/openapi.json` are available in development and test environments.
 
+See the [public and administrative endpoint list](docs/API_DOCUMENTATION.md) for Phase 1 routes and permissions.
+
 ## Adding feature modules
 
-Add a folder under `src/modules/` for each feature as its requirements are approved. Put HTTP translation and input validation in the route and controller layer, business rules in services, and Prisma queries in repositories. Mount each feature router under the versioned API in `src/routes/index.ts`. Keep module dependencies explicit and use shared code for capabilities that multiple modules actually need.
+Add a folder under `src/modules/` for each approved feature. Put HTTP translation and input validation in the route and controller layer, business rules in services, and persistent projections and access in the repository layer where needed. Mount public and admin routers in `src/routes/business.ts`. Keep module dependencies explicit and use shared code for capabilities that multiple modules need.
 
 Authentication and RBAC, branch management, services and treatments, appointments, staff, CRM, memberships, packages, payments, rooms, inventory, notifications, reporting, and super-admin capabilities can use these boundaries. Define ownership and branch scope in the relevant feature requirements before adding branch-specific models and access checks.

@@ -8,3 +8,407 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum AdminRole {
+  SUPER_ADMIN
+  BUSINESS_MANAGER
+  BRANCH_MANAGER
+  RECEPTIONIST
+  THERAPIST
+  INVENTORY_MANAGER
+  FINANCE_MANAGER
+  CUSTOMER_SUPPORT
+}
+
+enum AdminStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum BranchStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum CatalogueStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PricingMode {
+  ON_REQUEST
+  FIXED
+  FROM
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+}
+
+enum ContentKind {
+  PAGE
+  EXPERIENCE
+  THERAPIST
+  GALLERY
+  TESTIMONIAL
+  FAQ
+  BANNER
+  CONTACT
+  OFFER
+}
+
+enum EnquiryKind {
+  GENERAL
+  COMPLAINT
+  FEEDBACK
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+}
+
+model AdminAccount {
+  id           String                  @id @default(cuid())
+  email        String                  @unique
+  displayName  String
+  passwordHash String
+  role         AdminRole
+  status       AdminStatus             @default(ACTIVE)
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  sessions     AdminSession[]
+  branches     AdminBranchAssignment[]
+  audit        AuditEvent[]
+  enquiries    Enquiry[]
+  notes        EnquiryNote[]
+}
+
+model AdminSession {
+  digest    String       @id
+  adminId   String
+  expiresAt DateTime
+  createdAt DateTime     @default(now())
+  admin     AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  identifier String   @id
+  attempts   Int
+  windowEnds DateTime
+
+  @@index([windowEnds])
+}
+
+model AuditEvent {
+  id        String        @id @default(cuid())
+  actorId   String?
+  action    String
+  target    String
+  targetId  String?
+  requestId String?
+  createdAt DateTime      @default(now())
+  actor     AdminAccount? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt, id])
+  @@index([actorId, createdAt])
+  @@index([target, targetId, createdAt])
+}
+
+model Branch {
+  id        String                  @id @default(cuid())
+  slug      String                  @unique
+  name      String
+  timeZone  String
+  address   String
+  email     String?
+  phone     String?
+  status    BranchStatus            @default(DRAFT)
+  version   Int                     @default(1)
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  hours     BranchHour[]
+  holidays  BranchHoliday[]
+  admins    AdminBranchAssignment[]
+  services  BranchService[]
+  enquiries Enquiry[]
+
+  @@index([status, name, id])
+}
+
+model BranchHour {
+  branchId    String
+  day         Int
+  startMinute Int
+  endMinute   Int
+  branch      Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([branchId, day, startMinute])
+}
+
+model BranchHoliday {
+  branchId String
+  date     DateTime @db.Date
+  label    String
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([branchId, date])
+}
+
+model AdminBranchAssignment {
+  adminId  String
+  branchId String
+  admin    AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  branch   Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([adminId, branchId])
+  @@index([branchId])
+}
+
+model MediaAsset {
+  id        String         @id @default(cuid())
+  url       String         @unique
+  kind      MediaKind
+  altText   String
+  createdAt DateTime       @default(now())
+  revisions CmsRevision[]
+  sections  CmsSection[]
+  services  ServiceImage[]
+}
+
+model ServiceCategory {
+  id        String            @id @default(cuid())
+  slug      String            @unique
+  name      String
+  parentId  String?
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  parent    ServiceCategory?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  ServiceCategory[] @relation("CategoryTree")
+  services  Service[]
+
+  @@index([parentId, sortOrder])
+}
+
+model Service {
+  id              String                       @id @default(cuid())
+  slug            String                       @unique
+  name            String
+  description     String
+  details         String?
+  bookingCta      String?
+  categoryId      String
+  durationMinutes Int
+  pricing         PricingMode
+  priceMinor      Int?
+  currency        String?                      @db.Char(3)
+  featured        Boolean                      @default(false)
+  status          CatalogueStatus              @default(DRAFT)
+  version         Int                          @default(1)
+  createdAt       DateTime                     @default(now())
+  updatedAt       DateTime                     @updatedAt
+  category        ServiceCategory              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants        ServiceVariant[]
+  addOns          ServiceAddOn[]
+  images          ServiceImage[]
+  branches        BranchService[]
+  requirements    ServiceResourceRequirement[]
+  featuredIn      CmsSectionService[]
+  related         RelatedService[]             @relation("RelatedFrom")
+  relatedFrom     RelatedService[]             @relation("RelatedTo")
+
+  @@index([status, featured, name, id])
+  @@index([categoryId, status])
+}
+
+model ServiceVariant {
+  id              String  @id @default(cuid())
+  serviceId       String
+  name            String
+  durationMinutes Int
+  priceMinor      Int?
+  service         Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceId, name])
+}
+
+model ServiceAddOn {
+  id              String  @id @default(cuid())
+  serviceId       String
+  name            String
+  durationMinutes Int
+  priceMinor      Int?
+  service         Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceId, name])
+}
+
+model ServiceImage {
+  serviceId String
+  mediaId   String
+  sortOrder Int
+  service   Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  media     MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@id([serviceId, mediaId])
+  @@index([mediaId])
+}
+
+model BranchService {
+  branchId   String
+  serviceId  String
+  priceMinor Int?
+  currency   String? @db.Char(3)
+  branch     Branch  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  service    Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@id([branchId, serviceId])
+  @@index([serviceId])
+}
+
+model RelatedService {
+  sourceId  String
+  relatedId String
+  sortOrder Int
+  source    Service @relation("RelatedFrom", fields: [sourceId], references: [id], onDelete: Cascade)
+  related   Service @relation("RelatedTo", fields: [relatedId], references: [id], onDelete: Restrict)
+
+  @@id([sourceId, relatedId])
+  @@index([relatedId])
+}
+
+model ServiceResourceRequirement {
+  serviceId String
+  code      String
+  quantity  Int
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, code])
+}
+
+model CmsContent {
+  id                  String              @id @default(cuid())
+  kind                ContentKind
+  slug                String
+  version             Int                 @default(1)
+  publishedRevisionId String?             @unique
+  publishedAt         DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  revisions           CmsRevision[]       @relation("ContentHistory")
+  publishedRevision   CmsRevision?        @relation("Publication", fields: [publishedRevisionId], references: [id], onDelete: Restrict)
+  referencedIn        CmsSectionContent[]
+
+  @@unique([kind, slug])
+  @@index([kind, publishedAt])
+}
+
+model CmsRevision {
+  id             String       @id @default(cuid())
+  contentId      String
+  number         Int
+  title          String
+  description    String?
+  seoTitle       String?
+  seoDescription String?
+  sortOrder      Int          @default(0)
+  coverMediaId   String?
+  createdAt      DateTime     @default(now())
+  content        CmsContent   @relation("ContentHistory", fields: [contentId], references: [id], onDelete: Restrict)
+  publication    CmsContent?  @relation("Publication")
+  coverMedia     MediaAsset?  @relation(fields: [coverMediaId], references: [id], onDelete: Restrict)
+  sections       CmsSection[]
+
+  @@unique([contentId, number])
+  @@index([coverMediaId])
+}
+
+model CmsSection {
+  id         String              @id @default(cuid())
+  revisionId String
+  position   Int
+  key        String
+  heading    String?
+  body       String?
+  ctaLabel   String?
+  ctaUrl     String?
+  mediaId    String?
+  revision   CmsRevision         @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  media      MediaAsset?         @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+  services   CmsSectionService[]
+  content    CmsSectionContent[]
+
+  @@unique([revisionId, position])
+  @@unique([revisionId, key])
+  @@index([mediaId])
+}
+
+model CmsSectionContent {
+  sectionId String
+  contentId String
+  position  Int
+  section   CmsSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  content   CmsContent @relation(fields: [contentId], references: [id], onDelete: Restrict)
+
+  @@id([sectionId, contentId])
+  @@unique([sectionId, position])
+  @@index([contentId])
+}
+
+model CmsSectionService {
+  sectionId String
+  serviceId String
+  position  Int
+  section   CmsSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  service   Service    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@id([sectionId, serviceId])
+  @@unique([sectionId, position])
+  @@index([serviceId])
+}
+
+model Enquiry {
+  id             String        @id @default(cuid())
+  kind           EnquiryKind
+  status         EnquiryStatus @default(NEW)
+  name           String
+  email          String?
+  phone          String?
+  message        String
+  branchId       String?
+  assignedId     String?
+  submissionKey  String?       @unique
+  submissionHash String?
+  version        Int           @default(1)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  resolvedAt     DateTime?
+  branch         Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  assigned       AdminAccount? @relation(fields: [assignedId], references: [id], onDelete: Restrict)
+  notes          EnquiryNote[]
+
+  @@index([status, createdAt, id])
+  @@index([branchId, status])
+  @@index([assignedId, status])
+}
+
+model EnquiryNote {
+  id        String       @id @default(cuid())
+  enquiryId String
+  authorId  String
+  body      String
+  createdAt DateTime     @default(now())
+  enquiry   Enquiry      @relation(fields: [enquiryId], references: [id], onDelete: Restrict)
+  author    AdminAccount @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([enquiryId, createdAt])
+  @@index([authorId])
+}
