@@ -15,7 +15,7 @@
     "pretest": "npm run prisma:generate",
     "test": "node --import tsx --test tests/*.test.ts",
     "pretest:integration": "npm run prisma:generate",
-    "test:integration": "node --import tsx --test tests/phase1.integration.ts",
+    "test:integration": "node --import tsx --test tests/business.integration.ts",
     "test:postgres": "npm run prisma:generate && node scripts/test-postgres.mjs",
     "admin:bootstrap": "node dist/cli/bootstrap-admin.js",
     "prisma:deploy": "prisma migrate deploy",

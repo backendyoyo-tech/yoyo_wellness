@@ -40,6 +40,9 @@ const envSchema = z
     MEDIA_ORIGINS: originList.pipe(
       z.array(corsOrigin.refine((origin) => origin.startsWith('https://'))),
     ),
+    CUSTOMER_CRM_ENABLED: z.enum(['false', 'true']).default('false'),
+    STAFF_ROOMS_ENABLED: z.enum(['false', 'true']).default('false'),
+    APPOINTMENTS_ENABLED: z.enum(['false', 'true']).default('false'),
   })
   .refine(
     (env) =>
@@ -53,6 +56,9 @@ const envSchema = z
       env.DATABASE_URL === databasePlaceholder ? undefined : env.DATABASE_URL,
     corsOrigins: env.CORS_ORIGINS,
     mediaOrigins: env.MEDIA_ORIGINS,
+    customerCrmEnabled: env.CUSTOMER_CRM_ENABLED === 'true',
+    staffRoomsEnabled: env.STAFF_ROOMS_ENABLED === 'true',
+    appointmentsEnabled: env.APPOINTMENTS_ENABLED === 'true',
   }));
 
 export class EnvironmentError extends Error {}

@@ -105,7 +105,7 @@ try {
   );
   run(
     process.execPath,
-    ['--import', 'tsx', '--test', 'tests/phase1.integration.ts'],
+    ['--import', 'tsx', '--test', 'tests/business.integration.ts'],
     {
       env: { ...process.env, TEST_DATABASE_URL: url },
     },

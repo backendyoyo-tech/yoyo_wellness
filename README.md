@@ -32,13 +32,16 @@ npm ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-| Variable        | Local value                   | Purpose                                                                                                                                                    |
-| --------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`      | `development`                 | Selects development, test, or production behavior.                                                                                                         |
-| `PORT`          | `3000`                        | HTTP listener port on all IPv4 interfaces.                                                                                                                 |
-| `DATABASE_URL`  | Placeholder in `.env.example` | Complete Neon PostgreSQL connection string. A real URL is required in production.                                                                          |
-| `CORS_ORIGINS`  | Empty                         | Comma-separated, exact HTTP or HTTPS origins such as `http://localhost:5173,https://app.example.com`. An empty list grants no cross-origin browser access. |
-| `MEDIA_ORIGINS` | Empty                         | Comma-separated, exact HTTPS origins where approved media is hosted. Empty disables registration.                                                          |
+| Variable               | Local value                   | Purpose                                                                                                                                                    |
+| ---------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`             | `development`                 | Selects development, test, or production behavior.                                                                                                         |
+| `PORT`                 | `3001`                        | HTTP listener port on all IPv4 interfaces.                                                                                                                 |
+| `DATABASE_URL`         | Placeholder in `.env.example` | Complete Neon PostgreSQL connection string. A real URL is required in production.                                                                          |
+| `CORS_ORIGINS`         | Empty                         | Comma-separated, exact HTTP or HTTPS origins such as `http://localhost:5173,https://app.example.com`. An empty list grants no cross-origin browser access. |
+| `MEDIA_ORIGINS`        | Empty                         | Comma-separated, exact HTTPS origins where approved media is hosted. Empty disables registration.                                                          |
+| `CUSTOMER_CRM_ENABLED` | `false`                       | Enables customer management after the customer migration is installed.                                                                                     |
+| `STAFF_ROOMS_ENABLED`  | `false`                       | Enables staff, rooms, and availability after the staff and room migration is installed.                                                                    |
+| `APPOINTMENTS_ENABLED` | `false`                       | Enables public appointment requests, admin allocation, and appointment conflict checks after the appointment migration is installed.                       |
 
 Environment variables supplied by the shell or deployment platform take precedence over `.env`. Origins use a scheme, hostname, and optional non-default port without a trailing slash. Keep credentials in the ignored local `.env` or your deployment secret store.
 
@@ -46,22 +49,22 @@ Environment variables supplied by the shell or deployment platform take preceden
 
 Open **Connect** in the Neon console for the intended branch, database, and role, then paste the rotated PostgreSQL connection string into `DATABASE_URL`. Keep the supplied TLS parameters. Both direct and pooled PostgreSQL URLs are accepted. The runtime accepts `sslmode=require` or `sslmode=verify-full`, connects with `verify-full` for certificate and hostname verification, and enables driver support for channel binding. [Neon secure connection documentation](https://neon.com/docs/connect/connect-securely)
 
-Prisma uses one client per process. Readiness checks connectivity and the presence of the Phase 1 schema. It returns `503` during database or schema unavailability. On `SIGINT` or `SIGTERM`, the server drains HTTP connections and disconnects Prisma within a bounded shutdown period.
+Prisma uses one client per process. Readiness checks database connectivity and verifies the schema required by the enabled features. It returns `503` during database or schema unavailability. On `SIGINT` or `SIGTERM`, the server drains HTTP connections and disconnects Prisma within a bounded shutdown period.
 
-Phase 1 includes an additive migration. Inspect target objects and migration history before using `npm run prisma:deploy` on the intended Neon database. Use a direct migration connection when the application's deployed connection uses a pooler. [Prisma PostgreSQL connection documentation](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql)
+The configured Neon database has the core, customer, staff and room, appointment, walk-in, rescheduling, lifecycle, and appointment notes and customer history migrations. The local backend enables these features through its ignored `.env`. `npm run prisma:deploy` applies every pending migration in the checkout. Review the target and pending migrations before running it. Use a direct connection for migration when the application uses a pooler. [Prisma PostgreSQL connection documentation](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql)
+
+For a new database, the appointment migration needs a deployment role that can install `btree_gist` if the extension is absent. Enable appointments once the migration has been applied and verified on the target.
 
 ```powershell
-npm run prisma:validate
-npm run prisma:generate
 npm run dev
 ```
 
 With the placeholder still in `.env`, development starts and `GET /health/live` returns `200`. Readiness returns `503`. Once the real connection string is in place, restart the server and check both endpoints.
 
 ```powershell
-curl.exe -i http://localhost:3000/health/live
-curl.exe -i http://localhost:3000/health/ready
-curl.exe -i http://localhost:3000/api/v1
+curl.exe -i http://localhost:3001/health/live
+curl.exe -i http://localhost:3001/health/ready
+curl.exe -i http://localhost:3001/api/v1
 ```
 
 ## Development and production commands
@@ -96,11 +99,11 @@ Point the deployment platform's liveness and readiness probes at `/health/live` 
 
 ## HTTP endpoints
 
-| Method and path     | Response                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `GET /health/live`  | `200` when the HTTP process is responsive.                                                                   |
-| `GET /health/ready` | `200` when PostgreSQL and the Phase 1 schema are available. Returns `503` during unavailability or shutdown. |
-| `GET /api/v1`       | `200` with the API name and version.                                                                         |
+| Method and path     | Response                                                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health/live`  | `200` when the HTTP process is responsive.                                                                                        |
+| `GET /health/ready` | `200` when PostgreSQL and the schema required by enabled features are available. Returns `503` during unavailability or shutdown. |
+| `GET /api/v1`       | `200` with the API name and version.                                                                                              |
 
 Successful responses use `{ "success": true, "data": { ... } }`. Errors use `{ "success": false, "error": { "code": "...", "message": "..." } }`. The response header `X-Request-Id` correlates responses with server logs. Health responses are served with `Cache-Control: no-store`.
 

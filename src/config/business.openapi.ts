@@ -1,5 +1,17 @@
 import { z } from 'zod';
 import { apiBasePath } from '../common/constants/api.js';
+import { versionInput } from '../common/utils/scheduling.js';
+import {
+  allocateAppointmentInput,
+  appointmentCustomerInput,
+  appointmentNoteInput,
+  appointmentRequestInput,
+  appointmentSources,
+  appointmentStatuses,
+  appointmentTransitionInput,
+  bookWalkInInput,
+  rescheduleAppointmentInput,
+} from '../modules/appointments/appointments.validation.js';
 import {
   createAccountInput,
   updateAccountInput,
@@ -19,6 +31,11 @@ import {
 } from '../modules/catalogue/catalogue.validation.js';
 import { collections } from '../modules/cms/cms.routes.js';
 import {
+  consentInput,
+  customerInput,
+  customerUpdate,
+} from '../modules/customers/customers.validation.js';
+import {
   createContentInput,
   editContentInput,
   publicationInput,
@@ -29,6 +46,19 @@ import {
   triageInput,
 } from '../modules/enquiries/enquiries.service.js';
 import { mediaInput } from '../modules/media/media.routes.js';
+import {
+  roomBlockInput,
+  roomCategoryInput,
+  roomInput,
+  roomUpdate,
+} from '../modules/rooms/rooms.validation.js';
+import {
+  scheduleInput,
+  staffAssignmentInput,
+  staffInput,
+  staffUpdate,
+  timeOffInput,
+} from '../modules/staff/staff.validation.js';
 
 type Method = 'get' | 'post' | 'put' | 'patch';
 interface OperationOptions {
@@ -37,8 +67,15 @@ interface OperationOptions {
   noContent?: boolean;
   page?: boolean;
   filters?: Record<string, readonly string[] | null>;
+  queryParameters?: Array<{
+    name: string;
+    required?: boolean;
+    description?: string;
+    schema: object;
+  }>;
   permission?: string;
-  idempotent?: boolean;
+  idempotent?: true | 'required';
+  replayDescription?: string;
 }
 
 const error = (description: string) => ({
@@ -69,7 +106,9 @@ function endpoint(
   summary: string,
   options: OperationOptions = {},
 ) {
-  const parameters: object[] = [];
+  const parameters: object[] = (options.queryParameters ?? []).map(
+    (parameter) => ({ ...parameter, in: 'query' }),
+  );
   for (const match of path.matchAll(/\{(\w+)\}/g)) {
     parameters.push({
       in: 'path',
@@ -117,6 +156,7 @@ function endpoint(
     parameters.push({
       in: 'header',
       name: 'Idempotency-Key',
+      required: options.idempotent === 'required',
       schema: { type: 'string', format: 'uuid' },
     });
   }
@@ -134,7 +174,7 @@ function endpoint(
   }
   if (options.body)
     responses['409'] = error('Duplicate, stale version, or conflicting record');
-  if (options.idempotent || path.endsWith('/auth/login'))
+  if (options.idempotent === true || path.endsWith('/auth/login'))
     responses['429'] = error('Request limit exceeded');
   if (path.endsWith('/auth/login')) {
     responses['401'] = error('Invalid credentials');
@@ -144,10 +184,11 @@ function endpoint(
   if (options.noContent) responses['204'] = { description: 'Session revoked' };
   else if (options.created) responses['201'] = standardSuccess;
   else responses['200'] = options.page ? paginated : standardSuccess;
-  if (options.idempotent)
+  if (options.idempotent || options.replayDescription)
     responses['200'] = {
       ...standardSuccess,
-      description: 'Previously accepted submission',
+      description:
+        options.replayDescription ?? 'Previously accepted submission',
     };
 
   const key = apiBasePath + path;
@@ -392,6 +433,363 @@ endpoint(
   '/admin/enquiries/{id}/notes',
   'Add an internal enquiry note',
   { permission: 'enquiries', body: noteInput, created: true },
+);
+
+endpoint('get', '/admin/customers', 'List and search customer profiles', {
+  permission: 'customers',
+  page: true,
+  filters: { status: ['ACTIVE', 'INACTIVE'], search: null },
+});
+endpoint('post', '/admin/customers', 'Register a customer profile', {
+  permission: 'customers',
+  body: customerInput,
+  created: true,
+});
+endpoint('get', '/admin/customers/{id}', 'Read a customer profile', {
+  permission: 'customers',
+});
+endpoint(
+  'put',
+  '/admin/customers/{id}',
+  'Replace a customer profile at the supplied version',
+  {
+    permission: 'customers',
+    body: customerUpdate,
+  },
+);
+endpoint(
+  'get',
+  '/admin/customers/{id}/consents',
+  'List ordered consent events',
+  {
+    permission: 'customers',
+    page: true,
+    filters: { purpose: null },
+  },
+);
+endpoint(
+  'post',
+  '/admin/customers/{id}/consents',
+  'Record a consent grant or withdrawal',
+  {
+    permission: 'customers',
+    body: consentInput,
+    created: true,
+  },
+);
+
+endpoint('get', '/admin/staff', 'List staff profiles', {
+  permission: 'staff',
+  page: true,
+  filters: { status: ['ACTIVE', 'INACTIVE'], search: null },
+});
+endpoint(
+  'post',
+  '/admin/staff',
+  'Create a staff profile and service qualifications',
+  {
+    permission: 'staff',
+    body: staffInput,
+    created: true,
+  },
+);
+endpoint(
+  'get',
+  '/admin/staff/branches/{branchId}',
+  'List staff assigned to a branch',
+  { permission: 'schedules', page: true },
+);
+endpoint('get', '/admin/staff/{id}', 'Read a staff profile and assignments', {
+  permission: 'staff',
+});
+endpoint(
+  'put',
+  '/admin/staff/{id}',
+  'Update a staff profile and service qualifications',
+  { permission: 'staff', body: staffUpdate },
+);
+endpoint(
+  'post',
+  '/admin/staff/{id}/branches',
+  'Assign a staff member to a branch',
+  { permission: 'staff', body: staffAssignmentInput, created: true },
+);
+endpoint(
+  'get',
+  '/admin/staff/{id}/branches/{branchId}',
+  'Read recurring branch hours and breaks',
+  { permission: 'schedules' },
+);
+endpoint(
+  'put',
+  '/admin/staff/{id}/branches/{branchId}',
+  'Replace a versioned branch schedule',
+  { permission: 'schedules', body: scheduleInput },
+);
+endpoint(
+  'get',
+  '/admin/staff/{id}/time-off',
+  'List staff time off and cancellation history',
+  { permission: 'staff', page: true },
+);
+endpoint(
+  'post',
+  '/admin/staff/{id}/time-off',
+  'Record a staff time-off window',
+  { permission: 'staff', body: timeOffInput, created: true },
+);
+endpoint(
+  'post',
+  '/admin/staff/{id}/time-off/{entryId}/cancel',
+  'Cancel a staff time-off window',
+  { permission: 'staff', body: versionInput },
+);
+
+endpoint('get', '/admin/rooms', 'List rooms within the account branch scope', {
+  permission: 'rooms',
+  page: true,
+  filters: {
+    branchId: null,
+    categoryId: null,
+    status: ['ACTIVE', 'INACTIVE'],
+    cleaningStatus: ['READY', 'NEEDS_CLEANING', 'CLEANING'],
+  },
+});
+endpoint('post', '/admin/rooms', 'Create a room and equipment configuration', {
+  permission: 'rooms',
+  body: roomInput,
+  created: true,
+});
+endpoint('get', '/admin/rooms/categories', 'List room categories', {
+  permission: 'rooms',
+  page: true,
+});
+endpoint('post', '/admin/rooms/categories', 'Create a room category', {
+  permission: 'room-categories',
+  body: roomCategoryInput,
+  created: true,
+});
+endpoint('put', '/admin/rooms/categories/{id}', 'Update a room category', {
+  permission: 'room-categories',
+  body: roomCategoryInput,
+});
+endpoint('get', '/admin/rooms/{id}', 'Read a room in its assigned branch', {
+  permission: 'rooms',
+});
+endpoint(
+  'put',
+  '/admin/rooms/{id}',
+  'Update room capacity, status, cleaning, and equipment',
+  { permission: 'rooms', body: roomUpdate },
+);
+endpoint(
+  'get',
+  '/admin/rooms/{id}/blocks',
+  'List room blocks and cancellation history',
+  { permission: 'rooms', page: true },
+);
+endpoint(
+  'post',
+  '/admin/rooms/{id}/blocks',
+  'Record a room unavailability window',
+  { permission: 'rooms', body: roomBlockInput, created: true },
+);
+endpoint(
+  'post',
+  '/admin/rooms/{id}/blocks/{blockId}/cancel',
+  'Cancel a room block',
+  { permission: 'rooms', body: versionInput },
+);
+
+endpoint(
+  'get',
+  '/admin/availability/check',
+  'Check operational availability at a specified instant',
+  {
+    permission: 'availability',
+    queryParameters: [
+      { name: 'branchId', required: true, schema: { type: 'string' } },
+      { name: 'serviceId', required: true, schema: { type: 'string' } },
+      {
+        name: 'startsAt',
+        required: true,
+        description: 'ISO timestamp with an explicit UTC offset or Z.',
+        schema: { type: 'string', format: 'date-time' },
+      },
+      {
+        name: 'partySize',
+        required: true,
+        description: 'Minimum room capacity for this check.',
+        schema: { type: 'integer', minimum: 1 },
+      },
+      {
+        name: 'variantId',
+        description:
+          'Use the recorded duration of a variant of the requested service.',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'staffId',
+        description: 'Restrict the check to this staff member.',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'roomId',
+        description: 'Restrict the check to this room.',
+        schema: { type: 'string' },
+      },
+    ],
+  },
+);
+
+endpoint(
+  'post',
+  '/public/appointments/requests',
+  'Submit an appointment request',
+  {
+    body: appointmentRequestInput,
+    created: true,
+    idempotent: true,
+  },
+);
+endpoint(
+  'get',
+  '/admin/appointments/requests',
+  'List appointment requests in authorized branches',
+  {
+    permission: 'appointments',
+    page: true,
+    filters: { branchId: null, state: ['REQUESTED', 'ALLOCATED'] },
+  },
+);
+endpoint(
+  'get',
+  '/admin/appointments/requests/{id}',
+  'Read an appointment request',
+  { permission: 'appointments' },
+);
+endpoint(
+  'post',
+  '/admin/appointments/requests/{id}/book',
+  'Allocate a specific staff member and room for the requested interval',
+  {
+    permission: 'appointments',
+    body: allocateAppointmentInput,
+    created: true,
+    replayDescription:
+      'The same staff and room were already allocated for this request',
+  },
+);
+const appointmentListOptions: OperationOptions = {
+  permission: 'appointments',
+  page: true,
+  filters: {
+    branchId: null,
+    source: appointmentSources,
+    status: appointmentStatuses,
+  },
+  queryParameters: [
+    {
+      name: 'startsFrom',
+      description: 'Include appointments starting at or after this instant',
+      schema: { type: 'string', format: 'date-time' },
+    },
+    {
+      name: 'startsBefore',
+      description: 'Include appointments starting before this instant',
+      schema: { type: 'string', format: 'date-time' },
+    },
+  ],
+};
+endpoint(
+  'get',
+  '/admin/appointments',
+  'List allocated appointments in authorized branches',
+  appointmentListOptions,
+);
+endpoint(
+  'get',
+  '/admin/customers/{id}/appointments',
+  'List linked customer bookings in authorized branches',
+  appointmentListOptions,
+);
+endpoint(
+  'post',
+  '/admin/appointments/walk-ins',
+  'Record and allocate a walk-in atomically',
+  {
+    permission: 'appointments',
+    body: bookWalkInInput,
+    created: true,
+    idempotent: 'required',
+    replayDescription:
+      'Existing walk-in allocation for the matching branch, key, and payload',
+  },
+);
+endpoint('get', '/admin/appointments/{id}', 'Read an allocated appointment', {
+  permission: 'appointments',
+});
+endpoint(
+  'get',
+  '/admin/appointments/{id}/notes',
+  'List internal appointment notes',
+  { permission: 'appointments', page: true },
+);
+endpoint(
+  'post',
+  '/admin/appointments/{id}/notes',
+  'Append an internal appointment note',
+  {
+    permission: 'appointments',
+    body: appointmentNoteInput,
+    created: true,
+    idempotent: 'required',
+    replayDescription:
+      'Existing note for the matching appointment, author, key, and body',
+  },
+);
+endpoint(
+  'put',
+  '/admin/appointments/{id}/customer',
+  'Set or clear the appointment customer link',
+  {
+    permission: 'appointments and customers',
+    body: appointmentCustomerInput,
+  },
+);
+endpoint(
+  'post',
+  '/admin/appointments/{id}/reschedule',
+  'Move an appointment and preserve both allocations in history',
+  {
+    permission: 'appointments',
+    body: rescheduleAppointmentInput,
+    created: true,
+    idempotent: 'required',
+    replayDescription:
+      'Existing transition for the matching appointment, key, and payload',
+  },
+);
+endpoint(
+  'post',
+  '/admin/appointments/{id}/transitions',
+  'Record check-in, start, completion, or a no-show',
+  {
+    permission: 'appointments',
+    body: appointmentTransitionInput,
+    created: true,
+    idempotent: 'required',
+    replayDescription:
+      'Existing status change for the matching appointment, key, and payload',
+  },
+);
+endpoint(
+  'get',
+  '/admin/appointments/{id}/history',
+  'Read the intake, allocation, reschedule, status, and customer-link history of an appointment',
+  {
+    permission: 'appointments',
+  },
 );
 
 export { businessPaths };

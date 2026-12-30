@@ -1,20 +1,28 @@
 import { Router } from 'express';
 import { HttpError } from '../common/errors/http-error.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { createAppointmentRouters } from '../modules/appointments/appointments.routes.js';
 import { createAuditRouter } from '../modules/audit/audit.routes.js';
 import { createAccountsRouter } from '../modules/auth/accounts.routes.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
+import { createAvailabilityRouter } from '../modules/availability/availability.routes.js';
 import { createBranchRouters } from '../modules/branches/branches.routes.js';
 import { createCatalogueRouters } from '../modules/catalogue/catalogue.routes.js';
 import { createCmsRouters } from '../modules/cms/cms.routes.js';
+import { createCustomersRouter } from '../modules/customers/customers.routes.js';
 import { createEnquiryRouters } from '../modules/enquiries/enquiries.routes.js';
 import { createMediaRouter } from '../modules/media/media.routes.js';
+import { createRoomsRouter } from '../modules/rooms/rooms.routes.js';
+import { createStaffRouter } from '../modules/staff/staff.routes.js';
 
 interface BusinessOptions {
   prisma?: PrismaClient;
   secure: boolean;
   corsOrigins: readonly string[];
   mediaOrigins: readonly string[];
+  customerCrmEnabled?: boolean;
+  staffRoomsEnabled?: boolean;
+  appointmentsEnabled?: boolean;
 }
 
 export function createBusinessRouter({
@@ -22,6 +30,9 @@ export function createBusinessRouter({
   secure,
   corsOrigins,
   mediaOrigins,
+  customerCrmEnabled,
+  staffRoomsEnabled,
+  appointmentsEnabled,
 }: BusinessOptions) {
   const router = Router();
   if (!prisma) {
@@ -52,6 +63,23 @@ export function createBusinessRouter({
   admin.use('/services', catalogue.admin);
   admin.use('/media', createMediaRouter(prisma, mediaOrigins));
   admin.use('/enquiries', enquiries.admin);
+  if (customerCrmEnabled)
+    admin.use('/customers', createCustomersRouter(prisma, appointmentsEnabled));
+  if (staffRoomsEnabled) {
+    admin.use('/staff', createStaffRouter(prisma));
+    admin.use('/rooms', createRoomsRouter(prisma));
+  }
+  if (staffRoomsEnabled || appointmentsEnabled) {
+    admin.use(
+      '/availability',
+      createAvailabilityRouter(prisma, appointmentsEnabled),
+    );
+  }
+  if (appointmentsEnabled) {
+    const appointments = createAppointmentRouters(prisma, customerCrmEnabled);
+    admin.use('/appointments', appointments.admin);
+    publicRouter.use('/appointments', appointments.publicRouter);
+  }
 
   publicRouter.use('/branches', branches.publicRouter);
   publicRouter.use('/services', catalogue.publicRouter);

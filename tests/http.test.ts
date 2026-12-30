@@ -160,6 +160,46 @@ test('Swagger UI and its OpenAPI document are available in test mode', async (co
   assert.equal(spec.status, 200);
   const document = await spec.json();
   assert.equal(document.openapi, '3.0.3');
+  assert.equal(document.paths['/api/v1/admin/customers'], undefined);
+  assert.equal(
+    document.paths['/api/v1/admin/customers/{id}/appointments'],
+    undefined,
+  );
+  assert.equal(document.paths['/api/v1/admin/staff'], undefined);
+  assert.equal(document.paths['/api/v1/admin/rooms'], undefined);
+  assert.equal(document.paths['/api/v1/admin/availability/check'], undefined);
+  assert.equal(
+    document.paths['/api/v1/public/appointments/requests'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/requests/{id}/book'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/walk-ins'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/{id}/history'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/{id}/reschedule'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/{id}/transitions'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/{id}/notes'],
+    undefined,
+  );
+  assert.equal(
+    document.paths['/api/v1/admin/appointments/{id}/customer'],
+    undefined,
+  );
   for (const path of [
     '/api/v1',
     '/api/v1/admin/auth/login',
@@ -170,4 +210,31 @@ test('Swagger UI and its OpenAPI document are available in test mode', async (co
     '/health/ready',
   ])
     assert.ok(document.paths[path]);
+});
+
+test('OpenAPI exposes booking history only when both appointments and CRM are enabled', async (context) => {
+  const cases = [
+    { appointmentsEnabled: true, customerCrmEnabled: false },
+    { appointmentsEnabled: false, customerCrmEnabled: true },
+    { appointmentsEnabled: true, customerCrmEnabled: true },
+  ];
+  for (const flags of cases) {
+    const base = await startTestApp(context, flags);
+    const response = await fetch(`${base}/docs/openapi.json`);
+    assert.equal(response.status, 200);
+    const { paths } = await response.json();
+    const bothEnabled = flags.appointmentsEnabled && flags.customerCrmEnabled;
+    assert.equal(
+      Boolean(paths['/api/v1/admin/appointments/{id}/notes']?.post),
+      flags.appointmentsEnabled,
+    );
+    assert.equal(
+      Boolean(paths['/api/v1/admin/customers/{id}/appointments']?.get),
+      bothEnabled,
+    );
+    assert.equal(
+      Boolean(paths['/api/v1/admin/appointments/{id}/customer']?.put),
+      bothEnabled,
+    );
+  }
 });

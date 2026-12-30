@@ -15,6 +15,9 @@ interface AppOptions {
   environment: 'development' | 'test' | 'production';
   corsOrigins: readonly string[];
   mediaOrigins?: readonly string[];
+  customerCrmEnabled?: boolean;
+  staffRoomsEnabled?: boolean;
+  appointmentsEnabled?: boolean;
   prisma?: PrismaClient;
   checkReadiness: () => Promise<boolean>;
 }
@@ -37,11 +40,19 @@ export function createApp(options: AppOptions) {
       secure: isProduction,
       corsOrigins: options.corsOrigins,
       mediaOrigins: options.mediaOrigins ?? [],
+      customerCrmEnabled: options.customerCrmEnabled,
+      staffRoomsEnabled: options.staffRoomsEnabled,
+      appointmentsEnabled: options.appointmentsEnabled,
     }),
   );
 
   if (!isProduction) {
-    mountSwagger(app);
+    mountSwagger(
+      app,
+      options.customerCrmEnabled,
+      options.staffRoomsEnabled,
+      options.appointmentsEnabled,
+    );
   }
 
   app.use(notFoundMiddleware);

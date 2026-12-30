@@ -5,13 +5,21 @@ import { EnvironmentError, loadEnv } from './config/env.js';
 
 function startServer() {
   const env = loadEnv();
-  const database = createDatabase(env.databaseUrl);
+  const database = createDatabase(
+    env.databaseUrl,
+    env.customerCrmEnabled,
+    env.staffRoomsEnabled,
+    env.appointmentsEnabled,
+  );
   let shuttingDown = false;
 
   const app = createApp({
     environment: env.nodeEnv,
     corsOrigins: env.corsOrigins,
     mediaOrigins: env.mediaOrigins,
+    customerCrmEnabled: env.customerCrmEnabled,
+    staffRoomsEnabled: env.staffRoomsEnabled,
+    appointmentsEnabled: env.appointmentsEnabled,
     prisma: database.client,
     checkReadiness: async () => {
       if (shuttingDown) {

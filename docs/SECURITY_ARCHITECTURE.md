@@ -17,3 +17,19 @@ Sessions use opaque random credentials and expire after eight hours. The databas
 IP limits use the direct client address. Configure an upstream rate limit for multiple instances or a reverse proxy. Helmet, the JSON size limit, allowlisted CORS, Zod, safe Prisma queries, selective API projections, and centralized errors remain in the request path. Application logs omit request payloads, credentials and raw database errors. CMS copy is intended for plain-text rendering, and the server links to hosted media without fetching it.
 
 Approve retention and enquiry access policies before accepting live contact data. Include expired sessions and login-counter cleanup in deployment maintenance.
+
+The customer API grants profile and consent access to `SUPER_ADMIN` and `BUSINESS_MANAGER`. Customer fields are explicitly selected and use the admin route's no-store response header. Profile and consent writes use optimistic versions and commit with a metadata-only audit event. Define customer retention and branch access before onboarding live customer records.
+
+The staff registry, branch assignments, global time off, and room category writes require a global management role. Branch managers can read and replace the schedules of staff already assigned to their branches, and manage rooms and room blocks in those branches. Out-of-scope resource lookups return `404`. Schedule and room mutations require an authenticated session, CSRF validation, and audit logging.
+
+Operational availability checks require an authenticated global manager or a manager assigned to the requested branch. They expose candidate IDs and blocker codes without staff contact information, customer records, or leave details.
+
+Appointment administration requires the `appointments` permission. It is granted to `SUPER_ADMIN`, `BUSINESS_MANAGER`, and `BRANCH_MANAGER` within assigned branches. Public request intake is rate-limited and returns a receipt without contact details. Administrative responses are marked private through `Cache-Control: no-store`. Appointment audits record actors and record IDs, with contact information confined to the request record.
+
+Walk-in allocation requires the same permission, branch scope, and CSRF validation. Walk-in idempotency keys are scoped to the branch and checked against the original payload. Appointment history enforces the same branch scope and returns event timestamps and operator IDs.
+
+Rescheduling uses the same authenticated appointment role, branch scope, and CSRF checks. Its idempotency keys are scoped to the appointment, and the supplied version prevents a stale operator view from overwriting a newer allocation. The history and audit event commit with the new allocation and contain no customer contact data.
+
+Lifecycle transitions use the same permission, branch scope, and CSRF checks. A version check prevents a concurrent reschedule or status change from overwriting the last committed action. The status history stores operator IDs, statuses, and timestamps.
+
+Internal appointment notes require access to the appointment's branch, and note writes also require CSRF validation. The note body is returned only by the notes API. Audit events contain the author, note ID, request ID, and timestamp. Customer links can be changed by operators with both CRM and appointment permissions. Branch managers can read booking history only through existing linked appointments in their assigned branches, without access to CRM profiles or other branch totals.

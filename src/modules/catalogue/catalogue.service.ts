@@ -21,11 +21,11 @@ function serviceData({
 }: z.infer<typeof serviceInput>) {
   return {
     fields,
+    variants,
     relations: {
       images: {
         create: imageIds.map((mediaId, sortOrder) => ({ mediaId, sortOrder })),
       },
-      variants: { create: variants },
       addOns: { create: addOns },
       branches: { create: branches },
       requirements: { create: requirements },
@@ -44,10 +44,10 @@ export function createService(
   input: z.infer<typeof serviceInput>,
   by: ReturnType<typeof actor>,
 ) {
-  const { fields, relations } = serviceData(input);
+  const { fields, variants, relations } = serviceData(input);
   return db.$transaction(async (tx) => {
     const service = await tx.service.create({
-      data: { ...fields, ...relations },
+      data: { ...fields, ...relations, variants: { create: variants } },
       include: adminService,
     });
     await audit(tx, by, 'SERVICE_CREATE', 'Service', service.id);
@@ -62,7 +62,7 @@ export function updateService(
   by: ReturnType<typeof actor>,
 ) {
   if (input.relatedIds.includes(id)) throw new HttpError('INVALID_REQUEST');
-  const { fields, relations } = serviceData(input);
+  const { fields, variants, relations } = serviceData(input);
 
   return db.$transaction(async (tx) => {
     const where = { id, version, status: { not: 'ARCHIVED' } } as const;
@@ -72,7 +72,24 @@ export function updateService(
     });
     requireChanged(result.count);
     await tx.serviceImage.deleteMany({ where: { serviceId: id } });
-    await tx.serviceVariant.deleteMany({ where: { serviceId: id } });
+    await tx.serviceVariant.deleteMany({
+      where: {
+        serviceId: id,
+        name: variants.length
+          ? { notIn: variants.map(({ name }) => name) }
+          : undefined,
+      },
+    });
+    for (const variant of variants) {
+      await tx.serviceVariant.upsert({
+        where: { serviceId_name: { serviceId: id, name: variant.name } },
+        create: { ...variant, serviceId: id },
+        update: {
+          durationMinutes: variant.durationMinutes,
+          priceMinor: variant.priceMinor,
+        },
+      });
+    }
     await tx.serviceAddOn.deleteMany({ where: { serviceId: id } });
     await tx.branchService.deleteMany({ where: { serviceId: id } });
     await tx.serviceResourceRequirement.deleteMany({

@@ -10,7 +10,14 @@ export type Permission =
   | 'cms'
   | 'catalogue'
   | 'media'
-  | 'enquiries';
+  | 'enquiries'
+  | 'customers'
+  | 'staff'
+  | 'schedules'
+  | 'rooms'
+  | 'room-categories'
+  | 'availability'
+  | 'appointments';
 
 const rolePermissions: Record<AdminRole, readonly Permission[]> = {
   SUPER_ADMIN: [
@@ -21,9 +28,29 @@ const rolePermissions: Record<AdminRole, readonly Permission[]> = {
     'catalogue',
     'media',
     'enquiries',
+    'customers',
+    'staff',
+    'schedules',
+    'rooms',
+    'room-categories',
+    'availability',
+    'appointments',
   ],
-  BUSINESS_MANAGER: ['branches', 'cms', 'catalogue', 'media', 'enquiries'],
-  BRANCH_MANAGER: ['branches'],
+  BUSINESS_MANAGER: [
+    'branches',
+    'cms',
+    'catalogue',
+    'media',
+    'enquiries',
+    'customers',
+    'staff',
+    'schedules',
+    'rooms',
+    'room-categories',
+    'availability',
+    'appointments',
+  ],
+  BRANCH_MANAGER: ['branches', 'schedules', 'rooms', 'availability', 'appointments'],
   CUSTOMER_SUPPORT: ['enquiries'],
   RECEPTIONIST: [],
   THERAPIST: [],
@@ -59,4 +86,9 @@ export function branchScope(principal: Principal) {
   return principal.role === 'BRANCH_MANAGER'
     ? principal.branches.map(({ branchId }) => branchId)
     : undefined;
+}
+
+export function requireBranchAccess(response: Response, branchId: string) {
+  const allowed = branchScope(getPrincipal(response));
+  if (allowed && !allowed.includes(branchId)) throw new HttpError('NOT_FOUND');
 }

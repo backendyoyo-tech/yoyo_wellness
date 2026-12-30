@@ -1,6 +1,6 @@
 # Project architecture
 
-The repository starts with Express 5, strict TypeScript, Prisma 7, Neon TLS, health checks, centralized errors, structured request logs, and a Swagger shell. The baseline has no business routes, models, or migration history. The read-only Neon check returned PostgreSQL authentication error `28P01`.
+The repository started with Express 5, strict TypeScript, Prisma 7, Neon TLS, health checks, centralized errors, structured request logs, and a Swagger shell. Phase 1 adds the business models and routes. The Neon deployment and readiness results are tracked in [implementation status](IMPLEMENTATION_STATUS.md).
 
 Retain a single HTTP application and Prisma client per process. Mount published site data under `/api/v1/public` and authenticated operations under `/api/v1/admin`. Express handles transport, Zod validates request contracts, module services enforce domain rules, and Prisma owns transactional persistence. Public projections are declared separately from administrative records.
 

@@ -25,6 +25,46 @@ enum AdminStatus {
   DISABLED
 }
 
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum CustomerConsentAction {
+  GRANTED
+  WITHDRAWN
+}
+
+enum OperationalStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum RoomCleaningStatus {
+  READY
+  NEEDS_CLEANING
+  CLEANING
+}
+
+enum RoomBlockKind {
+  MAINTENANCE
+  CLEANING
+  OTHER
+}
+
+enum AppointmentSource {
+  PUBLIC_REQUEST
+  WALK_IN
+}
+
+enum AppointmentStatus {
+  ALLOCATED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  NO_SHOW
+}
+
 enum BranchStatus {
   DRAFT
   ACTIVE
@@ -73,19 +113,25 @@ enum EnquiryStatus {
 }
 
 model AdminAccount {
-  id           String                  @id @default(cuid())
-  email        String                  @unique
-  displayName  String
-  passwordHash String
-  role         AdminRole
-  status       AdminStatus             @default(ACTIVE)
-  createdAt    DateTime                @default(now())
-  updatedAt    DateTime                @updatedAt
-  sessions     AdminSession[]
-  branches     AdminBranchAssignment[]
-  audit        AuditEvent[]
-  enquiries    Enquiry[]
-  notes        EnquiryNote[]
+  id                         String                      @id @default(cuid())
+  email                      String                      @unique
+  displayName                String
+  passwordHash               String
+  role                       AdminRole
+  status                     AdminStatus                 @default(ACTIVE)
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  sessions                   AdminSession[]
+  branches                   AdminBranchAssignment[]
+  audit                      AuditEvent[]
+  enquiries                  Enquiry[]
+  notes                      EnquiryNote[]
+  customerConsentEvents      CustomerConsentEvent[]
+  appointments               Appointment[]
+  appointmentReschedules     AppointmentReschedule[]
+  appointmentStatusChanges   AppointmentStatusChange[]
+  appointmentNotes           AppointmentNote[]
+  appointmentCustomerChanges AppointmentCustomerChange[]
 }
 
 model AdminSession {
@@ -123,22 +169,25 @@ model AuditEvent {
 }
 
 model Branch {
-  id        String                  @id @default(cuid())
-  slug      String                  @unique
-  name      String
-  timeZone  String
-  address   String
-  email     String?
-  phone     String?
-  status    BranchStatus            @default(DRAFT)
-  version   Int                     @default(1)
-  createdAt DateTime                @default(now())
-  updatedAt DateTime                @updatedAt
-  hours     BranchHour[]
-  holidays  BranchHoliday[]
-  admins    AdminBranchAssignment[]
-  services  BranchService[]
-  enquiries Enquiry[]
+  id                  String                  @id @default(cuid())
+  slug                String                  @unique
+  name                String
+  timeZone            String
+  address             String
+  email               String?
+  phone               String?
+  status              BranchStatus            @default(DRAFT)
+  version             Int                     @default(1)
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  hours               BranchHour[]
+  holidays            BranchHoliday[]
+  admins              AdminBranchAssignment[]
+  services            BranchService[]
+  enquiries           Enquiry[]
+  staffSchedules      StaffBranchSchedule[]
+  rooms               Room[]
+  appointmentRequests AppointmentRequest[]
 
   @@index([status, name, id])
 }
@@ -199,43 +248,46 @@ model ServiceCategory {
 }
 
 model Service {
-  id              String                       @id @default(cuid())
-  slug            String                       @unique
-  name            String
-  description     String
-  details         String?
-  bookingCta      String?
-  categoryId      String
-  durationMinutes Int
-  pricing         PricingMode
-  priceMinor      Int?
-  currency        String?                      @db.Char(3)
-  featured        Boolean                      @default(false)
-  status          CatalogueStatus              @default(DRAFT)
-  version         Int                          @default(1)
-  createdAt       DateTime                     @default(now())
-  updatedAt       DateTime                     @updatedAt
-  category        ServiceCategory              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  variants        ServiceVariant[]
-  addOns          ServiceAddOn[]
-  images          ServiceImage[]
-  branches        BranchService[]
-  requirements    ServiceResourceRequirement[]
-  featuredIn      CmsSectionService[]
-  related         RelatedService[]             @relation("RelatedFrom")
-  relatedFrom     RelatedService[]             @relation("RelatedTo")
+  id                  String                       @id @default(cuid())
+  slug                String                       @unique
+  name                String
+  description         String
+  details             String?
+  bookingCta          String?
+  categoryId          String
+  durationMinutes     Int
+  pricing             PricingMode
+  priceMinor          Int?
+  currency            String?                      @db.Char(3)
+  featured            Boolean                      @default(false)
+  status              CatalogueStatus              @default(DRAFT)
+  version             Int                          @default(1)
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  category            ServiceCategory              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants            ServiceVariant[]
+  addOns              ServiceAddOn[]
+  images              ServiceImage[]
+  branches            BranchService[]
+  requirements        ServiceResourceRequirement[]
+  featuredIn          CmsSectionService[]
+  related             RelatedService[]             @relation("RelatedFrom")
+  relatedFrom         RelatedService[]             @relation("RelatedTo")
+  qualifiedStaff      StaffService[]
+  appointmentRequests AppointmentRequest[]
 
   @@index([status, featured, name, id])
   @@index([categoryId, status])
 }
 
 model ServiceVariant {
-  id              String  @id @default(cuid())
-  serviceId       String
-  name            String
-  durationMinutes Int
-  priceMinor      Int?
-  service         Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  id                  String               @id @default(cuid())
+  serviceId           String
+  name                String
+  durationMinutes     Int
+  priceMinor          Int?
+  service             Service              @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  appointmentRequests AppointmentRequest[]
 
   @@unique([serviceId, name])
 }
@@ -411,4 +463,298 @@ model EnquiryNote {
 
   @@index([enquiryId, createdAt])
   @@index([authorId])
+}
+
+model Customer {
+  id              String                 @id @default(cuid())
+  displayName     String
+  email           String?
+  phone           String?
+  emailVerifiedAt DateTime?
+  phoneVerifiedAt DateTime?
+  status          CustomerStatus         @default(ACTIVE)
+  version         Int                    @default(1)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  consentEvents   CustomerConsentEvent[]
+  appointments    Appointment[]
+
+  @@index([status, displayName, id])
+  @@index([email])
+  @@index([phone])
+}
+
+model CustomerConsentEvent {
+  id            String                @id @default(cuid())
+  customerId    String
+  recordedById  String
+  sequence      Int
+  purpose       String
+  policyVersion String
+  action        CustomerConsentAction
+  createdAt     DateTime              @default(now())
+  customer      Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  recordedBy    AdminAccount          @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([customerId, sequence])
+  @@index([customerId, purpose, sequence])
+  @@index([recordedById])
+}
+
+model StaffMember {
+  id           String                @id @default(cuid())
+  displayName  String
+  jobTitle     String?
+  status       OperationalStatus     @default(ACTIVE)
+  version      Int                   @default(1)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  services     StaffService[]
+  schedules    StaffBranchSchedule[]
+  timeOff      StaffTimeOff[]
+  preferences  AppointmentRequest[]  @relation("PreferredAppointmentStaff")
+  appointments Appointment[]
+
+  @@index([status, displayName, id])
+}
+
+model StaffService {
+  staffId   String
+  serviceId String
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  service   Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@id([staffId, serviceId])
+  @@index([serviceId])
+}
+
+model StaffBranchSchedule {
+  staffId   String
+  branchId  String
+  active    Boolean      @default(true)
+  version   Int          @default(1)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  staff     StaffMember  @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  branch    Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  shifts    StaffShift[]
+
+  @@id([staffId, branchId])
+  @@index([branchId, active])
+}
+
+model StaffShift {
+  id          String              @id @default(cuid())
+  staffId     String
+  branchId    String
+  day         Int
+  startMinute Int
+  endMinute   Int
+  schedule    StaffBranchSchedule @relation(fields: [staffId, branchId], references: [staffId, branchId], onDelete: Restrict)
+  breaks      StaffBreak[]
+
+  @@unique([staffId, branchId, day, startMinute])
+}
+
+model StaffBreak {
+  shiftId     String
+  startMinute Int
+  endMinute   Int
+  shift       StaffShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@id([shiftId, startMinute])
+}
+
+model StaffTimeOff {
+  id          String      @id @default(cuid())
+  staffId     String
+  startsAt    DateTime    @db.Timestamptz(3)
+  endsAt      DateTime    @db.Timestamptz(3)
+  cancelledAt DateTime?   @db.Timestamptz(3)
+  createdAt   DateTime    @default(now())
+  staff       StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([staffId, cancelledAt, startsAt])
+}
+
+model RoomCategory {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  rooms     Room[]
+}
+
+model Room {
+  id             String             @id @default(cuid())
+  branchId       String
+  categoryId     String
+  slug           String
+  name           String
+  capacity       Int
+  status         OperationalStatus  @default(ACTIVE)
+  cleaningStatus RoomCleaningStatus
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  branch         Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  category       RoomCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  equipment      RoomEquipment[]
+  blocks         RoomBlock[]
+  appointments   Appointment[]
+
+  @@unique([branchId, slug])
+  @@index([branchId, status, name, id])
+  @@index([categoryId])
+}
+
+model RoomEquipment {
+  roomId   String
+  code     String
+  quantity Int
+  room     Room   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@id([roomId, code])
+}
+
+model RoomBlock {
+  id          String        @id @default(cuid())
+  roomId      String
+  kind        RoomBlockKind
+  startsAt    DateTime      @db.Timestamptz(3)
+  endsAt      DateTime      @db.Timestamptz(3)
+  cancelledAt DateTime?     @db.Timestamptz(3)
+  createdAt   DateTime      @default(now())
+  room        Room          @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, cancelledAt, startsAt])
+}
+
+model AppointmentRequest {
+  id               String            @id @default(cuid())
+  source           AppointmentSource @default(PUBLIC_REQUEST)
+  branchId         String
+  serviceId        String
+  variantId        String?
+  variantName      String?
+  preferredStaffId String?
+  startsAt         DateTime          @db.Timestamptz(3)
+  durationMinutes  Int
+  partySize        Int
+  contactName      String
+  email            String?
+  phone            String?
+  submissionKey    String?           @unique
+  submissionHash   String?
+  createdAt        DateTime          @default(now())
+  branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  service          Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  variant          ServiceVariant?   @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  preferredStaff   StaffMember?      @relation("PreferredAppointmentStaff", fields: [preferredStaffId], references: [id], onDelete: Restrict)
+  appointment      Appointment?
+
+  @@index([branchId, createdAt, id])
+  @@index([serviceId])
+  @@index([variantId])
+  @@index([preferredStaffId])
+}
+
+model Appointment {
+  id              String                      @id @default(cuid())
+  requestId       String                      @unique
+  customerId      String?
+  staffId         String
+  roomId          String
+  createdById     String
+  startsAt        DateTime                    @db.Timestamptz(3)
+  endsAt          DateTime                    @db.Timestamptz(3)
+  createdAt       DateTime                    @default(now())
+  version         Int                         @default(1)
+  status          AppointmentStatus           @default(ALLOCATED)
+  request         AppointmentRequest          @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  customer        Customer?                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  staff           StaffMember                 @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  room            Room                        @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  createdBy       AdminAccount                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  reschedules     AppointmentReschedule[]
+  statusChanges   AppointmentStatusChange[]
+  notes           AppointmentNote[]
+  customerChanges AppointmentCustomerChange[]
+
+  @@index([staffId, startsAt])
+  @@index([roomId, startsAt])
+  @@index([createdById])
+  @@index([startsAt, id])
+  @@index([customerId, startsAt, id])
+}
+
+model AppointmentNote {
+  id             String       @id @default(cuid())
+  appointmentId  String
+  authorId       String
+  body           String
+  idempotencyKey String       @db.Uuid
+  createdAt      DateTime     @default(now())
+  appointment    Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  author         AdminAccount @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, idempotencyKey])
+  @@index([appointmentId, createdAt, id])
+  @@index([authorId])
+}
+
+model AppointmentCustomerChange {
+  id                 String       @id @default(cuid())
+  appointmentId      String
+  actorId            String
+  version            Int
+  previousCustomerId String?
+  nextCustomerId     String?
+  createdAt          DateTime     @default(now())
+  appointment        Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  actor              AdminAccount @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, version])
+  @@index([actorId])
+}
+
+model AppointmentReschedule {
+  id               String       @id @default(cuid())
+  appointmentId    String
+  version          Int
+  idempotencyKey   String       @db.Uuid
+  actorId          String
+  createdAt        DateTime     @default(now())
+  previousStaffId  String
+  previousRoomId   String
+  previousStartsAt DateTime     @db.Timestamptz(3)
+  previousEndsAt   DateTime     @db.Timestamptz(3)
+  nextStaffId      String
+  nextRoomId       String
+  nextStartsAt     DateTime     @db.Timestamptz(3)
+  nextEndsAt       DateTime     @db.Timestamptz(3)
+  appointment      Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  actor            AdminAccount @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, version])
+  @@unique([appointmentId, idempotencyKey])
+  @@index([actorId])
+}
+
+model AppointmentStatusChange {
+  id             String            @id @default(cuid())
+  appointmentId  String
+  version        Int
+  idempotencyKey String            @db.Uuid
+  actorId        String
+  createdAt      DateTime          @default(now())
+  previousStatus AppointmentStatus
+  nextStatus     AppointmentStatus
+  appointment    Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  actor          AdminAccount      @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, version])
+  @@unique([appointmentId, idempotencyKey])
+  @@index([actorId])
 }

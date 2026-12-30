@@ -74,9 +74,37 @@ const openApiDocument = {
   },
 };
 
-export function mountSwagger(app: Express) {
+export function mountSwagger(
+  app: Express,
+  customerCrmEnabled = false,
+  staffRoomsEnabled = false,
+  appointmentsEnabled = false,
+) {
+  const hidden = [
+    ...(customerCrmEnabled
+      ? []
+      : ['/admin/customers', '/admin/appointments/{id}/customer']),
+    ...(staffRoomsEnabled ? [] : ['/admin/staff', '/admin/rooms']),
+    ...(staffRoomsEnabled || appointmentsEnabled
+      ? []
+      : ['/admin/availability']),
+    ...(appointmentsEnabled
+      ? []
+      : [
+          '/admin/appointments',
+          '/public/appointments',
+          '/admin/customers/{id}/appointments',
+        ]),
+  ];
+  const paths = Object.fromEntries(
+    Object.entries(openApiDocument.paths).filter(
+      ([path]) =>
+        !hidden.some((feature) => path.startsWith(`${apiBasePath}${feature}`)),
+    ),
+  );
+  const document = { ...openApiDocument, paths };
   app.get('/docs/openapi.json', (_request, response) => {
-    response.json(openApiDocument);
+    response.json(document);
   });
 
   app.use('/docs', swaggerUi.serve);
